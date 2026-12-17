@@ -3,6 +3,7 @@ package fanout
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -99,7 +100,12 @@ func (p *Publisher) Publish(roomID string, msg models.Message) error {
 	if err != nil {
 		return fmt.Errorf("publish request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		// Drain a bounded response body before closing so the transport can
+		// reuse the connection for the next chat message.
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+		resp.Body.Close()
+	}()
 
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("publish failed with status %d", resp.StatusCode)
